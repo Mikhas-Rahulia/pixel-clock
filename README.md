@@ -4,7 +4,7 @@ An Android alarm clock built for one surprisingly rare need: **alarms that repea
 
 Most alarm apps only let you repeat daily or weekly. If your schedule alternates — odd/even week university lectures, rotating shifts, or every-other-week routines — you normally end up toggling alarms on and off by hand every Sunday. Here, you set it once, pick **This week** or **Next week**, and forget about it. You can also **pause** any alarm for a day or date range (holidays, exams) and let it resume automatically.
 
-[![Download APK (v1.1.0)](https://img.shields.io/badge/Download-v1.1.0-6750A4?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Mikhas-Rahulia/pixel-clock/releases/download/v1.1.0/pixel-clock-1.1.0-arm64-v8a.apk)
+[![Download APK (v1.1.1)](https://img.shields.io/badge/Download-v1.1.1-6750A4?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Mikhas-Rahulia/pixel-clock/releases/download/v1.1.1/pixel-clock-1.1.1-arm64-v8a.apk)
 [![All releases](https://img.shields.io/badge/All%20releases-GitHub-24292F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Mikhas-Rahulia/pixel-clock/releases)
 
 <p>

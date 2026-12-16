@@ -15,17 +15,14 @@ import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,8 +38,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -58,9 +54,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
@@ -90,6 +88,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -269,11 +268,16 @@ fun AlarmScreen(
                 )
 
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
+                    FilledTonalIconButton(
+                        onClick = { menuExpanded = true },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
                         Icon(
                             imageVector = AppIcons.MoreVert,
-                            contentDescription = stringResource(R.string.more_options),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            contentDescription = stringResource(R.string.more_options)
                         )
                     }
                     DropdownMenu(
@@ -397,33 +401,27 @@ fun AlarmScreen(
                 nextAlarmBanner?.let { banner ->
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
                         modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = AppIcons.Alarm,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.size(16.dp)
                             )
-                            AnimatedContent(
-                                targetState = banner,
-                                transitionSpec = {
-                                    fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects())
-                                },
-                                label = "nextBannerText"
-                            ) { text ->
-                                Text(
-                                    text = text,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                            Text(
+                                text = banner,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -756,42 +754,34 @@ fun ExpressiveAlarmCard(
     val isEnabled = alarm.isEnabled
 
     val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
+        targetValue = if (isPressed) 0.985f else 1f,
         animationSpec = ExpressiveMotion.fastSpatial(),
         label = "cardScale"
     )
+    val enabledSurface = lerp(colorScheme.surfaceContainerHigh, colorScheme.primaryContainer, 0.56f)
     val containerColor by animateColorAsState(
-        targetValue = when {
-            isSelected -> colorScheme.surfaceContainerHighest
-            isEnabled -> colorScheme.surfaceContainerHigh
-            else -> colorScheme.surfaceContainerLow
-        },
+        targetValue = if (isEnabled) enabledSurface else colorScheme.surfaceContainerLow,
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "alarmCardBg"
     )
     val primaryTextColor by animateColorAsState(
-        targetValue = if (isEnabled) colorScheme.onSurface else colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+        targetValue = if (isEnabled) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "alarmCardTitle"
     )
     val secondaryTextColor by animateColorAsState(
-        targetValue = if (isEnabled) colorScheme.onSurfaceVariant else colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+        targetValue = if (isEnabled) colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "alarmCardSub"
     )
     val borderColor by animateColorAsState(
         targetValue = when {
             isSelected -> colorScheme.primary.copy(alpha = 0.7f)
-            isEnabled -> colorScheme.primary.copy(alpha = 0.22f)
+            isEnabled -> colorScheme.primary.copy(alpha = 0.25f)
             else -> colorScheme.outlineVariant.copy(alpha = 0.14f)
         },
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "alarmCardBorder"
-    )
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isSelected) 22.dp else 28.dp,
-        animationSpec = ExpressiveMotion.fastSpatial(),
-        label = "alarmCardCorner"
     )
 
     val hasLabel = alarm.label.isNotBlank() && !alarm.label.equals(daysSummary, ignoreCase = true)
@@ -799,7 +789,7 @@ fun ExpressiveAlarmCard(
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(cornerRadius),
+        shape = RoundedCornerShape(28.dp),
         color = containerColor,
         border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
@@ -808,7 +798,6 @@ fun ExpressiveAlarmCard(
                 scaleX = cardScale
                 scaleY = cardScale
             }
-            .animateContentSize(ExpressiveMotion.defaultSpatial())
     ) {
         Column(
             modifier = Modifier
@@ -990,8 +979,6 @@ internal fun AlarmEditorSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .imePadding()
             .padding(horizontal = 20.dp)
             .padding(bottom = 20.dp)
     ) {
@@ -1008,8 +995,8 @@ internal fun AlarmEditorSheetContent(
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     showTimePicker = true
                 },
-                shape = RoundedCornerShape(24.dp),
-                color = colorScheme.primaryContainer.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(28.dp),
+                color = colorScheme.primaryContainer,
                 modifier = Modifier.weight(1f)
             ) {
                 Row(
@@ -1017,7 +1004,7 @@ internal fun AlarmEditorSheetContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = formattedTime,
                             style = MaterialTheme.typography.displayLarge.copy(
@@ -1029,36 +1016,45 @@ internal fun AlarmEditorSheetContent(
                         Text(
                             text = if (nextOccurrence.isNotBlank()) "$daysSummary · $nextOccurrence" else daysSummary,
                             style = MaterialTheme.typography.labelLarge,
-                            color = colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                            color = colorScheme.onPrimaryContainer.copy(alpha = 0.80f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(
-                        imageVector = AppIcons.Edit,
-                        contentDescription = stringResource(R.string.edit),
-                        tint = colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.secondaryContainer,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = AppIcons.Edit,
+                                contentDescription = stringResource(R.string.edit),
+                                tint = colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
 
             if (onDelete != null) {
                 Spacer(modifier = Modifier.width(10.dp))
-                IconButton(
+                FilledTonalIconButton(
                     onClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.REJECT)
                         onDelete()
                     },
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colorScheme.errorContainer.copy(alpha = 0.75f))
+                    shape = RoundedCornerShape(20.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colorScheme.errorContainer,
+                        contentColor = colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.size(54.dp)
                 ) {
                     Icon(
                         imageVector = AppIcons.Delete,
                         contentDescription = stringResource(R.string.delete),
-                        tint = colorScheme.onErrorContainer,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1094,8 +1090,7 @@ internal fun AlarmEditorSheetContent(
         // 3. Compact Schedule Group (Bi-Weekly + Specific Date + Pause)
         val itemContainer = colorScheme.surfaceContainerHigh
         Column(
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier.animateContentSize(ExpressiveMotion.defaultSpatial())
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             // Row 0: Every 2 Weeks
             Surface(

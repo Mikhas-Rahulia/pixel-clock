@@ -31,11 +31,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -49,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.TimePickerLayoutType
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberTimePickerState
@@ -89,6 +94,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.mikhasrahulia.pixelclock.R
@@ -567,19 +573,22 @@ fun ExpressiveTimePickerDialog(
             shape = RoundedCornerShape(32.dp),
             color = colorScheme.surfaceContainerHigh,
             modifier = Modifier
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 12.dp)
+                .widthIn(max = 380.dp)
                 .fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 24.dp, vertical = 22.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
                     .imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 16.dp),
+                        .padding(horizontal = 6.dp)
+                        .padding(bottom = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -603,66 +612,94 @@ fun ExpressiveTimePickerDialog(
                     }
                 }
 
-                if (isKeyboardMode) {
-                    TimeInput(
-                        state = timePickerState,
-                        colors = TimePickerDefaults.colors(
-                            timeSelectorSelectedContainerColor = colorScheme.primaryContainer,
-                            timeSelectorSelectedContentColor = colorScheme.onPrimaryContainer,
-                            timeSelectorUnselectedContainerColor = colorScheme.surfaceContainerHighest,
-                            timeSelectorUnselectedContentColor = colorScheme.onSurfaceVariant
-                        )
+                // Restore standard M3 TimePicker displayLarge scale so HH:MM selector boxes never clip or misalign
+                val pickerTypography = MaterialTheme.typography.copy(
+                    displayLarge = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 48.sp,
+                        lineHeight = 54.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.sp
                     )
-                } else {
-                    TimePicker(
-                        state = timePickerState,
-                        colors = TimePickerDefaults.colors(
-                            clockDialColor = colorScheme.surfaceContainer,
-                            selectorColor = colorScheme.primary,
-                            containerColor = colorScheme.surfaceContainerHigh,
-                            clockDialSelectedContentColor = colorScheme.onPrimary,
-                            clockDialUnselectedContentColor = colorScheme.onSurface,
-                            timeSelectorSelectedContainerColor = colorScheme.primaryContainer,
-                            timeSelectorSelectedContentColor = colorScheme.onPrimaryContainer,
-                            timeSelectorUnselectedContainerColor = colorScheme.surfaceContainerHighest,
-                            timeSelectorUnselectedContentColor = colorScheme.onSurfaceVariant
+                )
+                MaterialTheme(typography = pickerTypography) {
+                    if (isKeyboardMode) {
+                        TimeInput(
+                            state = timePickerState,
+                            colors = TimePickerDefaults.colors(
+                                timeSelectorSelectedContainerColor = colorScheme.primaryContainer,
+                                timeSelectorSelectedContentColor = colorScheme.onPrimaryContainer,
+                                timeSelectorUnselectedContainerColor = colorScheme.surfaceContainerHighest,
+                                timeSelectorUnselectedContentColor = colorScheme.onSurfaceVariant
+                            )
                         )
-                    )
+                    } else {
+                        TimePicker(
+                            state = timePickerState,
+                            layoutType = TimePickerLayoutType.Vertical,
+                            colors = TimePickerDefaults.colors(
+                                clockDialColor = colorScheme.surfaceContainer,
+                                selectorColor = colorScheme.primary,
+                                containerColor = colorScheme.surfaceContainerHigh,
+                                clockDialSelectedContentColor = colorScheme.onPrimary,
+                                clockDialUnselectedContentColor = colorScheme.onSurface,
+                                timeSelectorSelectedContainerColor = colorScheme.primaryContainer,
+                                timeSelectorSelectedContentColor = colorScheme.onPrimaryContainer,
+                                timeSelectorUnselectedContainerColor = colorScheme.surfaceContainerHighest,
+                                timeSelectorUnselectedContentColor = colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
+
+                if (onCustomize != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    FilledTonalButton(
+                        onClick = { onCustomize(timePickerState.hour, timePickerState.minute) },
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.customize),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 18.dp),
-                    horizontalArrangement = Arrangement.End,
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (onCustomize != null) {
-                        TextButton(
-                            onClick = { onCustomize(timePickerState.hour, timePickerState.minute) }
-                        ) {
-                            Text(
-                                text = stringResource(R.string.customize),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = stringResource(R.string.cancel),
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = { onConfirm(timePickerState.hour, timePickerState.minute) },
-                        shape = RoundedCornerShape(20.dp)
+                        shape = RoundedCornerShape(22.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.save),
                             style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -708,7 +745,7 @@ fun ExpressiveDatePickerDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.cancel))
+                        Text(stringResource(R.string.cancel), maxLines = 1, softWrap = false)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
@@ -723,7 +760,7 @@ fun ExpressiveDatePickerDialog(
                         },
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        Text(stringResource(R.string.save))
+                        Text(stringResource(R.string.save), maxLines = 1, softWrap = false)
                     }
                 }
             }
