@@ -5,6 +5,7 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +51,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -371,6 +376,13 @@ fun ExpressiveTimerKeypad(
                         val isDel = key == "del"
                         val keyBg = if (isDel) colorScheme.tertiaryContainer else colorScheme.surfaceContainerHigh
                         val keyFg = if (isDel) colorScheme.onTertiaryContainer else colorScheme.onSurface
+                        val keyInteraction = remember { MutableInteractionSource() }
+                        val isPressed by keyInteraction.collectIsPressedAsState()
+                        val keyScale by animateFloatAsState(
+                            targetValue = if (isPressed) 0.93f else 1f,
+                            animationSpec = ExpressiveMotion.fastSpatial(),
+                            label = "keyScale"
+                        )
 
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -378,8 +390,14 @@ fun ExpressiveTimerKeypad(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(62.dp)
+                                .graphicsLayer {
+                                    scaleX = keyScale
+                                    scaleY = keyScale
+                                }
                                 .clip(RoundedCornerShape(50))
                                 .combinedClickable(
+                                    interactionSource = keyInteraction,
+                                    indication = androidx.compose.foundation.LocalIndication.current,
                                     onClick = {
                                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         when (key) {
@@ -588,26 +606,21 @@ fun RunningTimerCard(
 
     val isActiveRunning = timer.isRunning && !timer.isPaused
 
-    // Adaptive refresh: smooth wave motion while active on screen, zero work when paused.
+    // Adaptive vsync frame-synced motion for smooth 120Hz LTPO display, zero work when paused.
     LaunchedEffect(timer.isRunning, timer.isPaused, timer.targetElapsedRealtimeMillis, timer.targetEndTimeMillis) {
         if (timer.isRunning && !timer.isPaused) {
-            var lastTick = SystemClock.elapsedRealtime()
+            var lastFrameMs = withFrameMillis { it }
             while (isActive) {
+                val frameMs = withFrameMillis { it }
+                val dt = ((frameMs - lastFrameMs).coerceIn(0L, 100L)) / 1000f
+                lastFrameMs = frameMs
                 val e = SystemClock.elapsedRealtime()
                 val w = System.currentTimeMillis()
-                val dt = ((e - lastTick).coerceIn(0L, 200L)) / 1000f
-                lastTick = e
                 nowElapsed = e
                 nowWall = w
-                wavePhase = (wavePhase + dt * 2.2f) % (2f * PI.toFloat())
+                wavePhase = (wavePhase + dt * 2.4f) % (2f * PI.toFloat())
                 val rem = timer.calculateCurrentRemaining(w, e)
                 if (rem <= 0L) break
-                val stepMs = when {
-                    rem <= 10_000L -> 33L
-                    timer.initialDurationMillis <= 300_000L -> 50L
-                    else -> 80L
-                }
-                delay(stepMs)
             }
         }
     }
@@ -668,7 +681,9 @@ fun RunningTimerCard(
         shape = RoundedCornerShape(32.dp),
         color = cardBg,
         border = BorderStroke(1.dp, cardBorder),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(ExpressiveMotion.defaultSpatial())
     ) {
         Column(
             modifier = Modifier
@@ -832,24 +847,32 @@ fun RunningTimerCard(
                         .weight(1.35f)
                         .height(54.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (isActiveRunning) AppIcons.Pause else AppIcons.PlayArrow,
-                            contentDescription = stringResource(if (isActiveRunning) R.string.pause else R.string.resume),
-                            tint = playPauseFg,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(if (isActiveRunning) R.string.pause else R.string.resume),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = playPauseFg
-                        )
+                    AnimatedContent(
+                        targetState = isActiveRunning,
+                        transitionSpec = {
+                            fadeIn(ExpressiveMotion.fastEffects()) togetherWith fadeOut(ExpressiveMotion.fastEffects())
+                        },
+                        label = "playPauseContent"
+                    ) { running ->
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (running) AppIcons.Pause else AppIcons.PlayArrow,
+                                contentDescription = stringResource(if (running) R.string.pause else R.string.resume),
+                                tint = playPauseFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(if (running) R.string.pause else R.string.resume),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = playPauseFg
+                            )
+                        }
                     }
                 }
 

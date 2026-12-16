@@ -550,6 +550,7 @@ fun ExpressiveTimePickerDialog(
     initialHour: Int = 7,
     initialMinute: Int = 0,
     is24Hour: Boolean = true,
+    onCustomize: ((hour: Int, minute: Int) -> Unit)? = null,
     onConfirm: (hour: Int, minute: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -636,6 +637,17 @@ fun ExpressiveTimePickerDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (onCustomize != null) {
+                        TextButton(
+                            onClick = { onCustomize(timePickerState.hour, timePickerState.minute) }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.customize),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = stringResource(R.string.cancel),
@@ -666,8 +678,18 @@ fun ExpressiveDatePickerDialog(
     onDateSelected: (LocalDate) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val today = remember { LocalDate.now() }
+    val todayUtcMillis = remember(today) {
+        today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initialDateMillis ?: System.currentTimeMillis()
+        initialSelectedDateMillis = (initialDateMillis ?: todayUtcMillis).coerceAtLeast(todayUtcMillis),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                utcTimeMillis >= todayUtcMillis
+
+            override fun isSelectableYear(year: Int): Boolean = year >= today.year
+        }
     )
     PredictiveBackLayer(onDismiss = onDismiss) {
         Surface(

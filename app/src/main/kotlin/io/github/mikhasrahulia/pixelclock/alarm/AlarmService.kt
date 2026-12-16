@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -34,11 +36,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
 
 class AlarmService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaPlayer: MediaPlayer? = null
     private var fallbackRingtone: Ringtone? = null
+    private var synthToneJob: Job? = null
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -47,17 +52,18 @@ class AlarmService : Service() {
     private var autoSilenceJob: Job? = null
     private var isStopped = false
     private var isDucked = false
+    private var currentVolume = INITIAL_VOLUME
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 isDucked = true
-                runCatching { mediaPlayer?.setVolume(0.15f, 0.15f) }
+                runCatching { mediaPlayer?.setVolume(0.6f, 0.6f) }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 isDucked = false
-                runCatching { mediaPlayer?.setVolume(1.0f, 1.0f) }
+                runCatching { mediaPlayer?.setVolume(currentVolume, currentVolume) }
             }
         }
     }
@@ -117,13 +123,23 @@ class AlarmService : Service() {
     }
 
     private fun startAlarmAudio(customUri: Uri?) {
-        if (mediaPlayer?.isPlaying == true || fallbackRingtone?.isPlaying == true) return
+        if (mediaPlayer?.isPlaying == true || fallbackRingtone?.isPlaying == true || synthToneJob?.isActive == true) {
+            return
+        }
 
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val alarmVol = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+        val mediaVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val usage = if (alarmVol == 0 && mediaVol > 0) {
+            AudioAttributes.USAGE_MEDIA
+        } else {
+            AudioAttributes.USAGE_ALARM
+        }
+
         val audioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setUsage(usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .setHapticChannelsMuted(false) // Pixel audio-coupled haptics
+            .setHapticChannelsMuted(false)
             .build()
 
         runCatching {
@@ -134,46 +150,80 @@ class AlarmService : Service() {
             audioManager.requestAudioFocus(audioFocusRequest!!)
         }
 
-        val alertUri: Uri = customUri
-            ?: RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val candidates = listOfNotNull(
+            customUri,
+            RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        ).distinct()
 
+        tryNextUri(candidates, index = 0, audioAttributes = audioAttributes)
+    }
+
+    private fun tryNextUri(
+        candidates: List<Uri>,
+        index: Int,
+        audioAttributes: AudioAttributes
+    ) {
+        if (isStopped) return
+        if (index >= candidates.size) {
+            startSynthesizedAlarmTone(audioAttributes)
+            return
+        }
+        val uri = candidates[index]
         try {
-            val mp = MediaPlayer().apply {
-                setDataSource(applicationContext, alertUri)
-                setAudioAttributes(audioAttributes)
-                setVolume(0.08f, 0.08f)
-                isLooping = true
-                setOnPreparedListener { player ->
-                    if (!isStopped) {
+            val mp = MediaPlayer()
+            mp.setDataSource(applicationContext, uri)
+            mp.setAudioAttributes(audioAttributes)
+            currentVolume = INITIAL_VOLUME
+            mp.setVolume(INITIAL_VOLUME, INITIAL_VOLUME)
+            mp.isLooping = true
+            mp.setOnPreparedListener { player ->
+                if (isStopped) {
+                    runCatching { player.release() }
+                } else {
+                    runCatching {
                         player.start()
                         startVolumeCrescendo(player)
+                    }.onFailure {
+                        Log.w(TAG, "MediaPlayer start failed for $uri", it)
+                        runCatching { player.release() }
+                        mediaPlayer = null
+                        tryNextUri(candidates, index + 1, audioAttributes)
                     }
                 }
-                setOnErrorListener { _, _, _ ->
-                    startFallbackRingtone(alertUri, audioAttributes)
-                    true
-                }
-                prepareAsync()
+            }
+            mp.setOnErrorListener { failedPlayer, _, _ ->
+                runCatching { failedPlayer.release() }
+                if (mediaPlayer === failedPlayer) mediaPlayer = null
+                tryNextUri(candidates, index + 1, audioAttributes)
+                true
             }
             mediaPlayer = mp
+            mp.prepareAsync()
         } catch (e: Exception) {
-            Log.w(TAG, "MediaPlayer failed, falling back to Ringtone", e)
-            startFallbackRingtone(alertUri, audioAttributes)
+            Log.w(TAG, "MediaPlayer setup failed for $uri, trying next", e)
+            mediaPlayer = null
+            if (index + 1 < candidates.size) {
+                tryNextUri(candidates, index + 1, audioAttributes)
+            } else {
+                startFallbackRingtone(uri, audioAttributes)
+            }
         }
     }
 
     private fun startVolumeCrescendo(player: MediaPlayer) {
         volumeRampJob?.cancel()
         volumeRampJob = scope.launch {
-            val steps = 24
+            val steps = 7
             for (i in 1..steps) {
-                delay(800L)
+                delay(500L)
                 if (isStopped) break
+                val t = i.toFloat() / steps
+                val gain = (INITIAL_VOLUME + (1.0f - INITIAL_VOLUME) * t).coerceIn(INITIAL_VOLUME, 1.0f)
+                currentVolume = gain
                 if (!isDucked) {
-                    val t = i.toFloat() / steps
-                    val gain = (0.08f + 0.92f * t * t).coerceIn(0.08f, 1.0f)
                     runCatching { player.setVolume(gain, gain) }
                 }
             }
@@ -182,13 +232,79 @@ class AlarmService : Service() {
 
     private fun startFallbackRingtone(alertUri: Uri, audioAttributes: AudioAttributes) {
         if (isStopped || fallbackRingtone?.isPlaying == true) return
-        val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: alertUri
-        runCatching {
-            fallbackRingtone = RingtoneManager.getRingtone(applicationContext, fallbackUri)?.apply {
-                isLooping = true
-                this.audioAttributes = audioAttributes
-                play()
+        val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: alertUri
+        val started = runCatching {
+            val rt = RingtoneManager.getRingtone(applicationContext, fallbackUri)
+            if (rt != null) {
+                rt.isLooping = true
+                rt.audioAttributes = audioAttributes
+                rt.play()
+                fallbackRingtone = rt
+                rt.isPlaying
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+
+        if (!started) {
+            startSynthesizedAlarmTone(audioAttributes)
+        }
+    }
+
+    /**
+     * Last-resort guaranteed audible alarm tone via AudioTrack if all system ringtone URIs fail.
+     */
+    private fun startSynthesizedAlarmTone(audioAttributes: AudioAttributes) {
+        if (isStopped || synthToneJob?.isActive == true) return
+        synthToneJob = scope.launch(Dispatchers.IO) {
+            val sampleRate = 22050
+            val beepSamples = sampleRate / 4 // 250ms beep
+            val pauseSamples = sampleRate / 6 // 166ms gap
+            val pcm = ShortArray(beepSamples) { i ->
+                val t = i.toDouble() / sampleRate
+                val env = when {
+                    i < 220 -> i / 220.0
+                    i > beepSamples - 220 -> (beepSamples - i) / 220.0
+                    else -> 1.0
+                }
+                val wave = 0.6 * sin(2.0 * PI * 880.0 * t) + 0.4 * sin(2.0 * PI * 1320.0 * t)
+                (wave * env * Short.MAX_VALUE * 0.75).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(beepSamples * 2)
+
+            val track = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(audioAttributes)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            }.getOrNull() ?: return@launch
+
+            try {
+                track.play()
+                val silence = ShortArray(pauseSamples)
+                while (isActive && !isStopped) {
+                    track.write(pcm, 0, pcm.size)
+                    track.write(silence, 0, silence.size)
+                    track.write(pcm, 0, pcm.size)
+                    delay(450L)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Synthesized alarm tone stopped", e)
+            } finally {
+                runCatching { track.stop() }
+                runCatching { track.release() }
             }
         }
     }
@@ -312,6 +428,7 @@ class AlarmService : Service() {
         volumeRampJob?.cancel()
         hapticLoopJob?.cancel()
         autoSilenceJob?.cancel()
+        synthToneJob?.cancel()
 
         val mp = mediaPlayer
         mediaPlayer = null
@@ -360,5 +477,6 @@ class AlarmService : Service() {
         const val NOTIFICATION_ID = 2001
         const val ACTION_STOP_ALARM = "io.github.mikhasrahulia.pixelclock.ACTION_STOP_ALARM"
         private const val AUTO_SILENCE_MILLIS = 15 * 60 * 1000L
+        private const val INITIAL_VOLUME = 0.50f
     }
 }

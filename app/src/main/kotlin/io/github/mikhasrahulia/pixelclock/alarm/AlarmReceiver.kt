@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.PowerManager
 import android.util.Log
 import io.github.mikhasrahulia.pixelclock.data.AlarmRepository
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 class AlarmReceiver : BroadcastReceiver() {
@@ -14,26 +15,45 @@ class AlarmReceiver : BroadcastReceiver() {
         val alarmId = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_ID).orEmpty()
         val isSnooze = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_SNOOZE, false)
 
-        Log.d(TAG, "AlarmReceiver received action: $action, alarmId: $alarmId")
+        Log.d(TAG, "AlarmReceiver received action: $action, alarmId: $alarmId, isSnooze=$isSnooze")
 
         when (action) {
             AlarmScheduler.ACTION_ALARM_FIRE -> {
+                if (alarmId.isBlank()) {
+                    Log.w(TAG, "Ignoring alarm fire with blank alarmId")
+                    return
+                }
                 val now = System.currentTimeMillis()
-                if (alarmId.isNotEmpty() && alarmId == lastFiredAlarmId && (now - lastFiredTimestamp) < 3000L) {
+                if (alarmId == lastFiredAlarmId && (now - lastFiredTimestamp) < 3000L) {
                     Log.w(TAG, "Ignoring duplicate alarm fire for $alarmId within 3s")
                     return
                 }
+
+                val repository = AlarmRepository.getInstance(context)
+                val alarm = repository.getAlarmById(alarmId)
+
+                // Guard against ghost/stale fires from deleted, disabled, or paused alarms.
+                if (!isSnooze) {
+                    if (alarm == null || !alarm.isEnabled || alarm.isPausedOn(LocalDate.now())) {
+                        Log.w(TAG, "Ignoring stale/disabled/paused alarm fire for $alarmId")
+                        AlarmScheduler.getInstance(context).cancelAlarm(alarmId)
+                        return
+                    }
+                } else if (alarm == null) {
+                    Log.w(TAG, "Ignoring snooze fire for deleted alarm $alarmId")
+                    AlarmScheduler.getInstance(context).cancelAlarm(alarmId)
+                    return
+                }
+
                 lastFiredAlarmId = alarmId
                 lastFiredTimestamp = now
 
                 // Hold a brief WakeLock so Doze cannot suspend the CPU before AlarmService starts
                 acquireHandoffWakeLock(context)
 
-                val repository = AlarmRepository.getInstance(context)
-                val alarm = repository.getAlarmById(alarmId)
                 val alarmLabel = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL)
                     ?.takeIf { it.isNotBlank() }
-                    ?: alarm?.label.orEmpty()
+                    ?: alarm.label
 
                 val serviceIntent = Intent(context, AlarmService::class.java).apply {
                     putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
@@ -44,19 +64,27 @@ class AlarmReceiver : BroadcastReceiver() {
                     context.startForegroundService(serviceIntent)
                 }.onFailure { Log.e(TAG, "Failed to start AlarmService", it) }
 
-                // Reschedule repeating alarm past the current minute (prevents same-minute double-fire race)
-                if (!isSnooze && alarm != null) {
-                    if (alarm.isRepeating) {
-                        AlarmScheduler.getInstance(context)
-                            .scheduleAlarm(alarm, from = LocalDateTime.now().plusMinutes(1))
-                    } else {
-                        repository.toggleAlarm(alarmId, false)
-                        repository.flushBlocking()
+                // Reschedule repeating alarm past the current minute, or mark one-time alarm finished
+                if (!isSnooze) {
+                    val pending = goAsync()
+                    try {
+                        if (alarm.isRepeating) {
+                            AlarmScheduler.getInstance(context)
+                                .scheduleAlarm(alarm, from = LocalDateTime.now().plusMinutes(1))
+                        } else {
+                            repository.markOneTimeFired(alarmId, now)
+                            repository.flushBlocking()
+                        }
+                    } finally {
+                        pending.finish()
                     }
                 }
             }
 
             AlarmScheduler.ACTION_ALARM_DISMISS -> {
+                if (alarmId.isNotBlank()) {
+                    AlarmScheduler.getInstance(context).cancelSnooze(alarmId)
+                }
                 context.stopService(Intent(context, AlarmService::class.java))
                 context.sendBroadcast(
                     Intent(AlarmScheduler.ACTION_ALARM_DISMISSED).setPackage(context.packageName)

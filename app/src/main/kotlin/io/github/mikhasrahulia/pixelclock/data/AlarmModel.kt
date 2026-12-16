@@ -39,11 +39,15 @@ data class AlarmModel(
     // Optional pause, inclusive ISO dates. The alarm stays on but does not ring on these days.
     // A single paused day has pauseFrom == pauseUntil.
     val pauseFrom: String? = null,
-    val pauseUntil: String? = null
+    val pauseUntil: String? = null,
+    // Epoch millis when a one-time alarm last finished ringing (cleared whenever user touches/edits it).
+    val lastFiredAtMillis: Long? = null
 ) {
     companion object {
         /** Upper bound for how far past a pause we look for the next ring (about ten years). */
         private const val MAX_PAUSE_DAYS = 3700
+        /** Untouched one-time alarms that have finished ringing are auto-deleted after 14 days. */
+        const val AUTO_DELETE_MILLIS = 14L * 24 * 60 * 60 * 1000L
 
         fun currentWeekParity(now: LocalDate = LocalDate.now()): Int {
             val epochDay = now.toEpochDay()
@@ -103,17 +107,59 @@ data class AlarmModel(
         return !until.isBefore(today)
     }
 
-    /** Same as [getNextTriggerMillis] but returns null when the alarm will not ring (a dated alarm inside its pause). */
+    /** True when this one-time alarm has a specific date/time that is already in the past. */
+    fun isExpiredOneTime(now: LocalDateTime = LocalDateTime.now()): Boolean {
+        if (isRepeating || specificDate.isNullOrBlank()) return false
+        val targetDate = runCatching { LocalDate.parse(specificDate) }.getOrNull() ?: return false
+        val targetDateTime = LocalDateTime.of(targetDate, LocalTime.of(hour, minute, 0))
+        return !targetDateTime.isAfter(now)
+    }
+
+    /** Exact scheduled epoch millis for a dated one-time alarm, ignoring whether it is past or paused. */
+    fun specificDateEpochMillis(): Long? {
+        if (specificDate.isNullOrBlank()) return null
+        val targetDate = runCatching { LocalDate.parse(specificDate) }.getOrNull() ?: return null
+        return LocalDateTime.of(targetDate, LocalTime.of(hour, minute, 0))
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    /** True when a non-repeating alarm finished ringing >= 14 days ago and has not been touched since. */
+    fun shouldAutoDelete(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (isRepeating || isEnabled) return false
+        val firedAt = lastFiredAtMillis ?: return false
+        return (nowMillis - firedAt) >= AUTO_DELETE_MILLIS
+    }
+
+    /**
+     * Toggles the alarm while guaranteeing a re-enabled non-repeating alarm never carries a past
+     * [specificDate] (which would otherwise fail to schedule or ring late). Clears [lastFiredAtMillis].
+     */
+    fun withEnabledForNow(enabled: Boolean, now: LocalDateTime = LocalDateTime.now()): AlarmModel {
+        if (!enabled) return copy(isEnabled = false, lastFiredAtMillis = null)
+        if (isRepeating) return copy(isEnabled = true, lastFiredAtMillis = null)
+        val hasFutureDate = !specificDate.isNullOrBlank() && !isExpiredOneTime(now)
+        val resolvedDate = if (hasFutureDate) {
+            specificDate
+        } else {
+            oneTimeDate(hour, minute, now).toString()
+        }
+        return copy(isEnabled = true, specificDate = resolvedDate, lastFiredAtMillis = null)
+    }
+
+    /** Same as [getNextTriggerMillis] but returns null when the alarm will not ring (past date or inside pause). */
     fun nextTriggerMillisOrNull(now: LocalDateTime = LocalDateTime.now()): Long? {
         val zone = ZoneId.systemDefault()
         val alarmTime = LocalTime.of(hour, minute, 0)
 
-        // 1. If specific date is set, schedule for that exact calendar date
+        // 1. If specific date is set, schedule for that exact calendar date only if still in the future
         if (!specificDate.isNullOrBlank()) {
             try {
                 val targetDate = LocalDate.parse(specificDate)
                 if (isPausedOn(targetDate)) return null
                 val targetDateTime = LocalDateTime.of(targetDate, alarmTime)
+                if (!targetDateTime.isAfter(now)) return null
                 return targetDateTime.atZone(zone).toInstant().toEpochMilli()
             } catch (e: Exception) {
                 e.printStackTrace()

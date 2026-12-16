@@ -388,4 +388,24 @@ object AppIcons {
             reflectiveCurveToRelative(-0.9f, -2f, -2f, -2f); close()
         }
     }
+
+    val MusicNote: ImageVector by lazy {
+        icon("MusicNote") {
+            moveTo(12f, 3f); verticalLineToRelative(10.55f)
+            curveToRelative(-0.59f, -0.34f, -1.27f, -0.55f, -2f, -0.55f)
+            curveToRelative(-2.21f, 0f, -4f, 1.79f, -4f, 4f)
+            reflectiveCurveToRelative(1.79f, 4f, 4f, 4f)
+            reflectiveCurveToRelative(4f, -1.79f, 4f, -4f)
+            verticalLineTo(7f); horizontalLineToRelative(4f)
+            verticalLineTo(3f); horizontalLineToRelative(-6f); close()
+        }
+    }
+
+    val Warning: ImageVector by lazy {
+        icon("Warning") {
+            moveTo(1f, 21f); horizontalLineToRelative(22f); lineTo(12f, 2f); lineTo(1f, 21f); close()
+            moveTo(13f, 18f); horizontalLineToRelative(-2f); verticalLineToRelative(-2f); horizontalLineToRelative(2f); verticalLineToRelative(2f); close()
+            moveTo(13f, 14f); horizontalLineToRelative(-2f); verticalLineToRelative(-4f); horizontalLineToRelative(2f); verticalLineToRelative(4f); close()
+        }
+    }
 }

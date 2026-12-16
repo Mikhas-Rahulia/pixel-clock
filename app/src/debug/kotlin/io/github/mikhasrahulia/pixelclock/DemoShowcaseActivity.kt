@@ -235,16 +235,12 @@ private fun DemoEditorScene(alarms: List<AlarmModel>) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                 )
                 AlarmEditorSheetContent(
-                    alarm = alarms.first(),
+                    initialAlarm = alarms.first(),
+                    isNew = false,
                     minuteTick = 1L,
-                    onEditTime = {},
-                    onUpdateAlarm = {},
-                    onUpdateLabelOnly = {},
-                    onShiftCycle = {},
-                    onPickDate = {},
-                    onPickPause = {},
+                    onSave = {},
                     onDelete = {},
-                    onDone = {}
+                    onSendToSystemClock = {}
                 )
             }
         }

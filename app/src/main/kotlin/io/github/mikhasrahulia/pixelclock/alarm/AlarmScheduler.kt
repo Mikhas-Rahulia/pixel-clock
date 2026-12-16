@@ -19,8 +19,13 @@ class AlarmScheduler(private val context: Context) {
             return
         }
 
-        // Null means this alarm will not ring (e.g. a dated alarm that falls inside its pause)
+        // Null means this alarm will not ring (e.g. past dated alarm or inside pause)
         val triggerMillis = alarm.nextTriggerMillisOrNull(from) ?: run {
+            cancelAlarm(alarm.id)
+            return
+        }
+        if (triggerMillis <= System.currentTimeMillis() - 5_000L) {
+            Log.w(TAG, "Refusing to schedule past alarm ${alarm.id} ($triggerMillis)")
             cancelAlarm(alarm.id)
             return
         }
@@ -92,6 +97,10 @@ class AlarmScheduler(private val context: Context) {
         cancelRequest(alarmId, snoozeRequestCode(alarmId))
     }
 
+    fun cancelSnooze(alarmId: String) {
+        cancelRequest(alarmId, snoozeRequestCode(alarmId))
+    }
+
     private fun cancelRequest(alarmId: String, requestCode: Int) {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = ACTION_ALARM_FIRE
@@ -112,6 +121,7 @@ class AlarmScheduler(private val context: Context) {
 
     fun rescheduleAllAlarms() {
         val repository = AlarmRepository.getInstance(context)
+        repository.reconcileAndPrune()
         for (alarm in repository.alarms.value) {
             if (alarm.isEnabled) {
                 scheduleAlarm(alarm)

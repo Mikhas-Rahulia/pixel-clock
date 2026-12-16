@@ -6,6 +6,7 @@ import io.github.mikhasrahulia.pixelclock.data.TimerRunRecord
 import io.github.mikhasrahulia.pixelclock.data.summarizeTimerHour
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -147,5 +148,55 @@ class AlarmModelTest {
         assertEquals(120_000L, updated.initialDurationMillis)
         assertEquals(120_000L, updated.remainingMillis)
         assertEquals("02:00", updated.formattedTime())
+    }
+
+    @Test
+    fun pastSpecificDateNeverReturnsTriggerMillis() {
+        val now = LocalDateTime.of(2026, 12, 16, 17, 0)
+        val yesterdayAlarm = AlarmModel(hour = 8, minute = 0, specificDate = "2026-12-15")
+        val earlierTodayAlarm = AlarmModel(hour = 9, minute = 30, specificDate = "2026-12-16")
+        assertNull(yesterdayAlarm.nextTriggerMillisOrNull(now))
+        assertNull(earlierTodayAlarm.nextTriggerMillisOrNull(now))
+        assertTrue(yesterdayAlarm.isExpiredOneTime(now))
+        assertTrue(earlierTodayAlarm.isExpiredOneTime(now))
+    }
+
+    @Test
+    fun reEnablingExpiredOneTimeAlarmAdvancesDateAndClearsLastFired() {
+        val now = LocalDateTime.of(2026, 12, 16, 17, 0)
+        val oldAlarm = AlarmModel(
+            hour = 8,
+            minute = 0,
+            isEnabled = false,
+            specificDate = "2026-12-10",
+            lastFiredAtMillis = 123456789L
+        )
+        val reEnabled = oldAlarm.withEnabledForNow(true, now)
+        assertTrue(reEnabled.isEnabled)
+        assertEquals("2026-12-17", reEnabled.specificDate)
+        assertNull(reEnabled.lastFiredAtMillis)
+    }
+
+    @Test
+    fun untouchedFinishedOneTimeAlarmAutoDeletesAfter14Days() {
+        val firedAt = 1_700_000_000_000L
+        val finishedOneTime = AlarmModel(
+            hour = 7,
+            minute = 0,
+            isEnabled = false,
+            specificDate = "2026-12-01",
+            lastFiredAtMillis = firedAt
+        )
+        val thirteenDaysLater = firedAt + 13L * 24 * 60 * 60 * 1000L
+        val fourteenDaysLater = firedAt + 14L * 24 * 60 * 60 * 1000L
+
+        assertFalse(finishedOneTime.shouldAutoDelete(thirteenDaysLater))
+        assertTrue(finishedOneTime.shouldAutoDelete(fourteenDaysLater))
+
+        // Repeating or enabled alarms are never auto-deleted
+        val repeating = finishedOneTime.copy(daysOfWeek = setOf(1, 3), specificDate = null)
+        assertFalse(repeating.shouldAutoDelete(fourteenDaysLater))
+        val reEnabled = finishedOneTime.copy(isEnabled = true)
+        assertFalse(reEnabled.shouldAutoDelete(fourteenDaysLater))
     }
 }

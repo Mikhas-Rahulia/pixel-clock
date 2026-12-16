@@ -256,4 +256,12 @@ internal object AlarmBackup {
         val extra = incoming.filter { add -> base.none { sameAlarm(it, add) } }
         return base + extra
     }
+
+    /** Writes a shareable JSON backup to cacheDir/shared/ for FileProvider sharing across devices. */
+    fun createShareBackupFile(context: Context, prettyJson: String): File? = runCatching {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, "pixel-clock-alarms.json")
+        writeAtomicText(file, prettyJson)
+        file
+    }.getOrNull()
 }

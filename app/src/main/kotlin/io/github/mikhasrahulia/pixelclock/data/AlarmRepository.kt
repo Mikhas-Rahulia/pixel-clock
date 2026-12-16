@@ -1,5 +1,6 @@
 package io.github.mikhasrahulia.pixelclock.data
 
+import android.app.backup.BackupManager
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
 
 class AlarmRepository(private val context: Context) {
     private val prefs: SharedPreferences =
@@ -78,6 +80,7 @@ class AlarmRepository(private val context: Context) {
                 _alarms.value = cleaned
                 persistSync(cleaned)
             }
+            reconcileAndPruneLocked()
         }
     }
 
@@ -119,6 +122,9 @@ class AlarmRepository(private val context: Context) {
 
             val cleaned = deduplicateAlarms(merged)
             if (cleaned.size != merged.size) needsPersist = true
+            if (unlocked && cleaned.isNotEmpty() && AlarmBackup.ceBackupFile(context)?.isFile != true) {
+                needsPersist = true
+            }
 
             _alarms.value = cleaned
             if (unlocked) {
@@ -131,13 +137,64 @@ class AlarmRepository(private val context: Context) {
             if (needsPersist && (cleaned.isNotEmpty() || userCleared)) {
                 persistSync(cleaned)
             }
+            reconcileAndPruneLocked()
             if (prefs.getInt(AlarmBackup.KEY_SCHEMA, 0) < AlarmBackup.SCHEMA_VERSION) {
                 prefs.edit().putInt(AlarmBackup.KEY_SCHEMA, AlarmBackup.SCHEMA_VERSION).apply()
-                if (cleaned.isNotEmpty()) {
+                if (_alarms.value.isNotEmpty()) {
                     // Rewrite in latest self-contained schema with encodeDefaults = true
-                    scheduleSave(cleaned)
+                    scheduleSave(_alarms.value)
                 }
             }
+        }
+    }
+
+    /**
+     * Marks expired enabled one-time dated alarms as finished (recording their trigger time)
+     * and deletes untouched finished one-time alarms older than 14 days.
+     */
+    fun reconcileAndPrune(
+        nowMillis: Long = System.currentTimeMillis(),
+        nowDateTime: LocalDateTime = LocalDateTime.now()
+    ) {
+        synchronized(writeLock) {
+            reconcileAndPruneLocked(nowMillis, nowDateTime)
+        }
+    }
+
+    private fun reconcileAndPruneLocked(
+        nowMillis: Long = System.currentTimeMillis(),
+        nowDateTime: LocalDateTime = LocalDateTime.now()
+    ) {
+        val current = _alarms.value
+        if (current.isEmpty()) return
+
+        var changed = false
+        val updated = current.mapNotNull { alarm ->
+            val normalized = if (!alarm.isRepeating && alarm.isEnabled && alarm.isExpiredOneTime(nowDateTime)) {
+                changed = true
+                alarm.copy(
+                    isEnabled = false,
+                    lastFiredAtMillis = alarm.lastFiredAtMillis
+                        ?: alarm.specificDateEpochMillis()
+                        ?: nowMillis
+                )
+            } else {
+                alarm
+            }
+            if (normalized.shouldAutoDelete(nowMillis)) {
+                changed = true
+                null
+            } else {
+                normalized
+            }
+        }
+
+        if (changed) {
+            if (updated.isEmpty()) {
+                prefs.edit().putBoolean(AlarmBackup.KEY_USER_CLEARED, true).apply()
+            }
+            _alarms.value = updated
+            persistSync(updated)
         }
     }
 
@@ -173,6 +230,9 @@ class AlarmRepository(private val context: Context) {
                     .putString(KEY_ALARMS, encoded)
                     .putInt(AlarmBackup.KEY_SCHEMA, AlarmBackup.SCHEMA_VERSION)
                     .apply()
+                if (context.isUserUnlockedSafe()) {
+                    runCatching { BackupManager.dataChanged(context.packageName) }
+                }
             }
         }
     }
@@ -216,7 +276,19 @@ class AlarmRepository(private val context: Context) {
     }
 
     fun updateAlarm(alarm: AlarmModel) {
-        val updated = _alarms.value.map { if (it.id == alarm.id) alarm else it }
+        val touched = alarm.copy(lastFiredAtMillis = null)
+        val updated = _alarms.value.map { if (it.id == touched.id) touched else it }
+        _alarms.value = updated
+        scheduleSave(updated)
+    }
+
+    fun restoreAlarm(alarm: AlarmModel) {
+        if (_alarms.value.any { it.id == alarm.id }) {
+            updateAlarm(alarm)
+            return
+        }
+        val updated = _alarms.value + alarm
+        prefs.edit().putBoolean(AlarmBackup.KEY_USER_CLEARED, false).apply()
         _alarms.value = updated
         scheduleSave(updated)
     }
@@ -230,11 +302,25 @@ class AlarmRepository(private val context: Context) {
         scheduleSave(updated)
     }
 
-    fun toggleAlarm(alarmId: String, enabled: Boolean): AlarmModel? {
+    fun toggleAlarm(alarmId: String, enabled: Boolean, now: LocalDateTime = LocalDateTime.now()): AlarmModel? {
         var updatedAlarm: AlarmModel? = null
         val updated = _alarms.value.map {
             if (it.id == alarmId) {
-                val copy = it.copy(isEnabled = enabled)
+                val copy = it.withEnabledForNow(enabled, now)
+                updatedAlarm = copy
+                copy
+            } else it
+        }
+        _alarms.value = updated
+        scheduleSave(updated)
+        return updatedAlarm
+    }
+
+    fun markOneTimeFired(alarmId: String, firedAtMillis: Long = System.currentTimeMillis()): AlarmModel? {
+        var updatedAlarm: AlarmModel? = null
+        val updated = _alarms.value.map {
+            if (it.id == alarmId && !it.isRepeating) {
+                val copy = it.copy(isEnabled = false, lastFiredAtMillis = firedAtMillis)
                 updatedAlarm = copy
                 copy
             } else it
@@ -248,7 +334,7 @@ class AlarmRepository(private val context: Context) {
         var updatedAlarm: AlarmModel? = null
         val updated = _alarms.value.map {
             if (it.id == alarmId && it.isBiWeekly) {
-                val copy = it.shiftCycleOneWeek()
+                val copy = it.shiftCycleOneWeek().copy(lastFiredAtMillis = null)
                 updatedAlarm = copy
                 copy
             } else it

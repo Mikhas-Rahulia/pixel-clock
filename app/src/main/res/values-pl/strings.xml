@@ -101,8 +101,24 @@
 
     <string name="backup_export">Eksportuj budziki (JSON)</string>
     <string name="backup_import">Importuj budziki (JSON)</string>
+    <string name="backup_share">Udostępnij kopię (JSON)</string>
     <string name="backup_exported">Wyeksportowano budziki</string>
     <string name="backup_imported">Zaimportowano budzików: %1$d</string>
     <string name="backup_failed">Nie udało się odczytać pliku kopii</string>
     <string name="more_options">Więcej opcji</string>
+
+    <string name="alarm_deleted">Budzik usunięty</string>
+    <string name="undo">Cofnij</string>
+    <string name="alarm_sound">Dźwięk</string>
+    <string name="default_sound">Domyślny</string>
+    <string name="system_alarm_title">Ustaw w zegarze systemowym</string>
+    <string name="system_alarm_subtitle">Dodatkowe zabezpieczenie w zegarze systemowym</string>
+    <string name="system_alarm_created">Dodano do zegara systemowego</string>
+    <string name="system_alarm_unavailable">Nie znaleziono zegara systemowego</string>
+    <string name="reliability_fsi_title">Zezwól na pełnoekranowe alarmy</string>
+    <string name="reliability_notif_title">Zezwól na powiadomienia dla budzików</string>
+    <string name="reliability_volume_title">Głośność budzika jest wyciszona</string>
+    <string name="reliability_exact_title">Zezwól na dokładne alarmy</string>
+    <string name="fix_now">Napraw</string>
+    <string name="pause_none">Nie ustawiono</string>
 </resources>
